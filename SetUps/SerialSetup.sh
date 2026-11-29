@@ -1,5 +1,8 @@
+#!/bin/sh
+set -eu
 
+script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+cd -- "$script_dir/.."
 
-export LASER_GALLERY_LED_SERIAL='/dev/serial/by-id/usb-Arduino__www.arduino.cc__0043_13448474939351119886-if00'
 ./ENSC351_GALLERY --test-ring 1
-./ENSC351_GALLERY
+exec ./ENSC351_GALLERY
