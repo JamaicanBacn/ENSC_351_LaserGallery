@@ -1,39 +1,16 @@
-#ifndef USB_H
-#define USB_H
+#ifndef LASER_GALLERY_ARDUINO_USB_HPP
+#define LASER_GALLERY_ARDUINO_USB_HPP
 
-#include <Arduino.h>
 #include <stdint.h>
-#include <stdbool.h>
+#include "USB_protocol.h"
 
-#define USB_START 0xAA
+struct LedPacket {
+    uint8_t index;
+    uint8_t red;
+    uint8_t green;
+    uint8_t blue;
+};
 
-#define NO_PACKET false
-#define PACKET_RECEIVED true
-
-#define PACKET_PROCESSED 0x11
-
-
-// Define all the command types
-#define LED_CMD 0x00
-
-
-typedef struct 
-{
-  uint8_t START;
-  uint8_t SIZE;
-  uint8_t CMD;
-
-} HEADER;
-
-typedef struct
-{
-  HEADER head;
-  uint8_t data[32];
-
-} USB_PACKET;
-
-
-int usb_read( USB_PACKET* packet , uint8_t packet_size);
-
+bool usb_read(LedPacket &packet);
 
 #endif
