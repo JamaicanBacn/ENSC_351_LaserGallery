@@ -10,7 +10,10 @@ add_custom_command(TARGET ENSC351_GALLERY POST_BUILD
     COMMAND "${CMAKE_COMMAND}" -E copy
         "$<TARGET_FILE:ENSC351_GALLERY>"
         "$ENV{HOME}/public/"
-    COMMAND "${CMAKE_COMMAND}" -E copy_directory
-        "${CMAKE_SOURCE_DIR}/wave-files"
-        "~/public/wave-files" 
     COMMENT "Copying exec to public")
+
+add_custom_command(TARGET ENSC351_GALLERY POST_BUILD 
+    COMMAND "${CMAKE_COMMAND}" -E copy_directory
+    "${CMAKE_SOURCE_DIR}/wave-files"
+    "~/public/wave-files" 
+    COMMENT "Copying WAVE files to public NFS directory")
