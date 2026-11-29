@@ -32,6 +32,13 @@ typedef struct _Entity
 
 } TargetEntity;
 
+enum TargetTypes
+{
+    MUMMY_TYPE,
+    POT_TYPE,
+    TARGET_TYPE_COUNT
+};
+
 extern uint64_t P1_points;
 extern uint64_t P2_points;
 

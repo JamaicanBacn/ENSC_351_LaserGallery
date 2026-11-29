@@ -12,6 +12,8 @@ enum {
     IR_GAP_TOLERANCE_NS = 250 * US
 };
 
+
+
 IRReceiver receivers[RINGS] = {0};
 
 static bool in_range(uint64_t target, uint64_t value, uint64_t tolerance)

@@ -58,13 +58,25 @@ static const uint32_t target_offsets[RINGS] = {
     gpiochip2_offsets.GPIO_15_OFFSET,
     gpiochip2_offsets.GPIO_18_OFFSET,
     gpiochip2_offsets.GPIO_17_OFFSET,
-    gpiochip2_offsets.GPIO_12_OFFSET
+    gpiochip2_offsets.GPIO_20_OFFSET,
+    gpiochip2_offsets.GPIO_21_OFFSET
 };
+
 TargetEntity Targets[RINGS];
+enum TargetTypes Types[RINGS] = {
+
+    MUMMY_TYPE,
+    POT_TYPE,
+    MUMMY_TYPE,
+    POT_TYPE,
+    MUMMY_TYPE,
+    POT_TYPE
+
+};
 
 int CompleteGameClean(void);
-
 void GameSetup(void);
+void InitTargets();
 
 void Game1();
 void Game2();
@@ -192,6 +204,21 @@ int CompleteGameClean(void)
     return status;
 }
 
+void InitTarget( int TargetIndex , enum TargetTypes type)
+{
+    switch( type )
+    {
+        case MUMMY_TYPE:
+            EntityInit(&Targets[TargetIndex] , &receivers[TargetIndex] , &LED_RINGS[TargetIndex] , &sounds[AUDIO_MUMMY_HIT] , &sounds[AUDIO_MUMMY_SPAWN]);
+            break;
+        case POT_TYPE:
+            EntityInit(&Targets[TargetIndex] , &receivers[TargetIndex] , &LED_RINGS[TargetIndex] , &sounds[AUDIO_POT_BREAK] , &sounds[AUDIO_POT_SPAWN]);
+            break;
+        default:
+            perror("EntityInit did not receive type");
+            exit(1);
+    }
+}
 
 void GameSetup(void)
 {
@@ -212,11 +239,8 @@ void GameSetup(void)
         }
     }
 
-    EntityInit(&Targets[0] , &receivers[0] , &LED_RINGS[0] , &sounds[AUDIO_MUMMY_HIT] , &sounds[AUDIO_MUMMY_SPAWN]);
-    EntityInit(&Targets[1] , &receivers[1] , &LED_RINGS[1] , &sounds[AUDIO_POT_BREAK] , &sounds[AUDIO_POT_SPAWN]);
-    EntityInit(&Targets[2] , &receivers[2] , &LED_RINGS[2] , &sounds[AUDIO_POT_BREAK] , &sounds[AUDIO_POT_SPAWN]);
-    EntityInit(&Targets[3] , &receivers[3] , &LED_RINGS[3] , &sounds[AUDIO_MUMMY_HIT] , &sounds[AUDIO_MUMMY_SPAWN]);
-    EntityInit(&Targets[4] , &receivers[4] , &LED_RINGS[4] , &sounds[AUDIO_POT_BREAK] , &sounds[AUDIO_POT_SPAWN]);
-
-
+    for(int TargetNumber = 0; TargetNumber < RINGS ; TargetNumber++)
+    {
+        InitTarget( TargetNumber , Types[TargetNumber]);
+    } 
 }
