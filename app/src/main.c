@@ -15,6 +15,7 @@
 #include <time.h>
 
 #define GPIO_PATH   "/dev/gpiochip2"
+#define USB0_path "/dev/ttyUSB0"
 #define SECOND 1000000
 
 

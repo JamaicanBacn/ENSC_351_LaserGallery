@@ -37,7 +37,7 @@ void led_init()
 {
     const char *serial_path = getenv("LASER_GALLERY_LED_SERIAL");
     if (!serial_path || !*serial_path) {
-        serial_path = "/dev/ttyACM0";
+        serial_path = "/dev/serial/by-id/usb-Arduino__www.arduino.cc__0043_13448474939351119886-if00";
     }
 
     pthread_mutex_lock(&led_lock);
