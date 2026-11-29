@@ -58,43 +58,25 @@ int CompleteGameClean(void);
 
 void GameSetup(uint32_t* offsets);
 
+static void sleepForMs(long long delayInMs)
+{
+    const long long NS_PER_MS = 1000 * 1000;
+    const long long NS_PER_SECOND = 1000000000;
+    long long delayNs = delayInMs * NS_PER_MS;
+    int seconds = delayNs / NS_PER_SECOND;
+    int nanoseconds = delayNs % NS_PER_SECOND;
+    struct timespec reqDelay = {seconds, nanoseconds};
+    nanosleep(&reqDelay, (struct timespec *) NULL);
+}
+
 void Game1();
 void Game2();
 void Game3();
 void Game5();
 void Game6();
 
-static int test_ring(int ring)
+int main()
 {
-    led_init();
-    for (int i = 0; i < RINGS; ++i) {
-        set_led(i, BLUE);
-    }
-
-    TargetEntity target = {.TargetNumber = LED_RINGS[ring].RING_NUMBER};
-    printf("Flashing only ring %d (first blue/green, then yellow/white)\n", ring + 1);
-    fflush(stdout);
-    flash_seq(&target, BLUE, GREEN);
-    flash_seq(&target, YELLOW, WHITE);
-    DeactivateTarget(&target);
-    led_close();
-    return EXIT_SUCCESS;
-}
-
-int main(int argc, char *argv[])
-{
-    if (argc != 1) {
-        if (argc == 3 && strcmp(argv[1], "--test-ring") == 0) {
-            char *end;
-            long ring = strtol(argv[2], &end, 10);
-            if (*end == '\0' && ring >= 1 && ring <= RINGS) {
-                return test_ring((int)ring - 1);
-            }
-        }
-        fprintf(stderr, "Usage: %s [--test-ring 1-%d]\n", argv[0], RINGS);
-        return EXIT_FAILURE;
-    }
-
  //make an array of the offsets for the rotary encoder
     uint32_t offsets[RINGS] = { gpiochip2_offsets.GPIO_14_OFFSET,
                                 gpiochip2_offsets.GPIO_15_OFFSET,
@@ -108,24 +90,15 @@ int main(int argc, char *argv[])
     GameSetup(offsets);
 
     
-    int status = EXIT_SUCCESS;
-    int error = ActivateTarget(&Targets[0], 5000, 50);
-    if (error != 0) {
-        fprintf(stderr, "Could not activate target 1: %s\n", strerror(error));
-        status = EXIT_FAILURE;
-    }
-    error = ActivateTarget(&Targets[4], 3000, 10);
-    if (error != 0) {
-        fprintf(stderr, "Could not activate target 5: %s\n", strerror(error));
-        status = EXIT_FAILURE;
-    }
+    ActivateTarget(&Targets[0], 5000, 50);
 
-    if (CompleteGameClean() != 0) {
-        status = EXIT_FAILURE;
-    }
+    sleepForMs(7000);
+    
+    ActivateTarget(&Targets[4], 3000, 10);
+
+    CompleteGameClean();
 
     printf("FINAL SCORES: Player1 -> %" PRIu64 ", Player2 -> %" PRIu64 "\n", P1_points, P2_points);
-    return status;
 }
 
 int CompleteGameClean(void)
