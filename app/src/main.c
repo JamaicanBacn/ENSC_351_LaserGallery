@@ -183,6 +183,17 @@ static int test_servo(int index)
     return result < 0 ? EXIT_FAILURE : EXIT_SUCCESS;
 }
 
+static void sleepForMs(long long delayInMs)
+{
+    const long long NS_PER_MS = 1000 * 1000;
+    const long long NS_PER_SECOND = 1000000000;
+    long long delayNs = delayInMs * NS_PER_MS;
+    int seconds = delayNs / NS_PER_SECOND;
+    int nanoseconds = delayNs % NS_PER_SECOND;
+    struct timespec reqDelay = {seconds, nanoseconds};
+    nanosleep(&reqDelay, (struct timespec *) NULL);
+}
+
 int main(int argc, char *argv[])
 {
     if (argc != 1) {
@@ -210,18 +221,47 @@ int main(int argc, char *argv[])
 
     GameSetup();
 
-    int status = EXIT_SUCCESS;
-    int error = ServoActivateTarget(&Targets[SERVO_TARGET_INDEX], 5000, 50);
-    if (error != 0) {
-        fprintf(stderr, "Could not activate target 1: %s\n", strerror(error));
-        status = EXIT_FAILURE;
-    }
-    
-    error = ActivateTarget(&Targets[4], 5000, 10);
+    int status = EXIT_SUCCESS; 
+    int error = 0;
+
+
+    error = ActivateTarget(&Targets[0], 5000, 10);
     if (error != 0) {
         fprintf(stderr, "Could not activate target 5: %s\n", strerror(error));
         status = EXIT_FAILURE;
     }
+
+    error = ActivateTarget(&Targets[1], 5000, 10);
+    if (error != 0) {
+        fprintf(stderr, "Could not activate target 5: %s\n", strerror(error));
+        status = EXIT_FAILURE;
+    }
+
+    error = ServoActivateTarget(&Targets[SERVO_TARGET_INDEX], 5000, 50);
+    if (error != 0) {
+        fprintf(stderr, "Could not activate target 1: %s\n", strerror(error));
+        status = EXIT_FAILURE;
+    }
+
+   error = ActivateTarget(&Targets[3], 5000, 10);
+    if (error != 0) {
+        fprintf(stderr, "Could not activate target 5: %s\n", strerror(error));
+        status = EXIT_FAILURE;
+    }
+
+   error = ActivateTarget(&Targets[4], 5000, 10);
+    if (error != 0) {
+        fprintf(stderr, "Could not activate target 5: %s\n", strerror(error));
+        status = EXIT_FAILURE;
+    }
+
+    error = ActivateTarget(&Targets[5], 5000, 50);
+    if (error != 0) {
+        fprintf(stderr, "Could not activate target 1: %s\n", strerror(error));
+        status = EXIT_FAILURE;
+    }
+
+
 
     if (CompleteGameClean() != 0) {
         status = EXIT_FAILURE;
