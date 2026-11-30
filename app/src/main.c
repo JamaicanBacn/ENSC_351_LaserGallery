@@ -5,7 +5,6 @@
 #include "audioMixer.h"
 #include "Target.h"
 #include "audio.h"
-#include "Servo.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -15,6 +14,9 @@
 
 #define GPIO_PATH   "/dev/gpiochip2"
 #define SECOND 1000000
+
+// The board has one servo on GPIO12, attached to mummy target 1.
+enum { SERVO_TARGET_INDEX = 0, SERVO_TEST_WINDOW_MS = 5000 };
 
 
 const GPIOCHIP0_OFFSETS gpiochip0_offsets = {
@@ -142,6 +144,45 @@ static int test_ir(int target)
     return result < 0 ? EXIT_FAILURE : EXIT_SUCCESS;
 }
 
+static int test_servo(int index)
+{
+    if (index != SERVO_TARGET_INDEX) {
+        fprintf(stderr, "The GPIO12 servo is assigned to target %d.\n",
+                SERVO_TARGET_INDEX + 1);
+        return EXIT_FAILURE;
+    }
+
+    IRReceiver receiver;
+    if (ir_receiver_init(&receiver, GPIOCHIP_2_PATH, target_offsets[index]) < 0) {
+        return EXIT_FAILURE;
+    }
+
+    led_init();
+    TargetEntity target;
+    EntityInit(&target, &receiver, &LED_RINGS[index], NULL, NULL);
+    printf("Opening mummy %d. Once its LED turns red, aim the IR remote at it or wait %d seconds.\n",
+           index + 1, SERVO_TEST_WINDOW_MS / 1000);
+    fflush(stdout);
+
+    int error = ServoActivateTarget(&target, SERVO_TEST_WINDOW_MS, 0);
+    int result = -1;
+    if (error != 0) {
+        fprintf(stderr, "Could not start servo test: %s\n", strerror(error));
+    } else {
+        result = WaitForTarget(&target);
+        if (result < 0) {
+            fprintf(stderr, "Servo test failed during the PWM or IR operation.\n");
+        } else if (result == NO_HIT) {
+            puts("Timed out. Servo closed.");
+        } else {
+            printf("Player %d hit. Servo closed.\n", result);
+        }
+    }
+    led_close();
+    ir_receiver_cleanup(&receiver);
+    return result < 0 ? EXIT_FAILURE : EXIT_SUCCESS;
+}
+
 int main(int argc, char *argv[])
 {
     if (argc != 1) {
@@ -156,20 +197,21 @@ int main(int argc, char *argv[])
                 if (strcmp(argv[1], "--test-ir") == 0) {
                     return test_ir(index);
                 }
-                if (strcmp(argv[1], "--test-Servo") == 0) {
-                    return test_Servo(index);
+                if (strcmp(argv[1], "--test-servo") == 0 ||
+                    strcmp(argv[1], "--test-Servo") == 0) {
+                    return test_servo(index);
                 }
-                
             }
         }
-        fprintf(stderr, "Usage: %s [--test-ring|--test-ir 1-%d]\n", argv[0], RINGS);
+        fprintf(stderr, "Usage: %s [--test-ring 1-%d | --test-ir 1-%d | --test-servo %d]\n",
+                argv[0], RINGS, RINGS, SERVO_TARGET_INDEX + 1);
         return EXIT_FAILURE;
     }
 
     GameSetup();
 
     int status = EXIT_SUCCESS;
-    int error = ActivateTarget(&Targets[0], 5000, 50);
+    int error = ServoActivateTarget(&Targets[SERVO_TARGET_INDEX], 5000, 50);
     if (error != 0) {
         fprintf(stderr, "Could not activate target 1: %s\n", strerror(error));
         status = EXIT_FAILURE;
@@ -185,6 +227,7 @@ int main(int argc, char *argv[])
     }
 
     printf("FINAL SCORES: Player1 -> %" PRIu64 ", Player2 -> %" PRIu64 "\n", P1_points, P2_points);
+    return status;
 }
 
 int CompleteGameClean(void)
@@ -192,7 +235,7 @@ int CompleteGameClean(void)
     int status = 0;
     for (int i = 0; i < RINGS; ++i) {
         if (WaitForTarget(&Targets[i]) < 0) {
-            fprintf(stderr, "Could not read IR from target %d\n", i + 1);
+            fprintf(stderr, "Hardware error on target %d\n", i + 1);
             status = -1;
         }
     }

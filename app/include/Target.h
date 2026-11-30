@@ -14,6 +14,7 @@ typedef struct _Entity
     // From left to right what target is it.
     uint8_t TargetNumber;
 
+    bool uses_servo;
     bool active; // Is the entity active
     bool hit;   // Has the entity been hit
 
@@ -48,7 +49,9 @@ extern pthread_t LedID;
 void EntityInit( TargetEntity* Entity, IRReceiver* rec , LED* led_addr , wavedata_t* hit_sound , wavedata_t* activate_sound);
 // Start a target asynchronously. Returns zero or a pthread error code.
 int ActivateTarget(TargetEntity* target , uint64_t duration_ms , uint8_t points );
-// Wait for this target to finish and return its IR result.
+// Start a mummy asynchronously using the single GPIO12 servo.
+int ServoActivateTarget(TargetEntity *target, uint64_t duration_ms, uint8_t points);
+// Wait for target effects to finish. A negative result indicates a hardware error.
 int WaitForTarget(TargetEntity *target);
 void DeactivateTarget(TargetEntity* target);
 void flash_seq( TargetEntity* target , RGB colour1 , RGB colour2);

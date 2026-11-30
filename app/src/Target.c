@@ -10,6 +10,7 @@
 pthread_mutex_t PointMutex = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t target_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t target_finished = PTHREAD_COND_INITIALIZER;
+static bool servo_in_use; // Protected by target_lock.
 
 // Protected by PointMutex. Separate histories preserve simultaneous shots from both players.
 static uint64_t last_hit_ns[PLAYERS][RINGS];
@@ -60,16 +61,8 @@ static uint64_t monotonic_ns(void)
          + (uint64_t)now.tv_nsec;
 }
 
-int ServoActivateTarget(TargetEntity *target, uint64_t duration_ms, uint8_t points)
-{
-    servoOpen();
-    int error = ActivateTarget( target, duration_ms, points);
-    servoClose();
-
-    return error;
-}
-
-int ActivateTarget(TargetEntity *target, uint64_t duration_ms, uint8_t points)
+static int activate_target(TargetEntity *target, uint64_t duration_ms, uint8_t points,
+                           bool uses_servo)
 {
     pthread_attr_t attr;
     int error = pthread_attr_init(&attr);
@@ -83,9 +76,11 @@ int ActivateTarget(TargetEntity *target, uint64_t duration_ms, uint8_t points)
     }
 
     pthread_mutex_lock(&target_lock);
-    if (target->active) {
+    if (target->active || (uses_servo && servo_in_use)) {
         error = EBUSY;
     } else {
+        servo_in_use |= uses_servo;
+        target->uses_servo = uses_servo;
         target->active = true;
         target->duration_ms = duration_ms;
         target->PointValue = points;
@@ -95,11 +90,24 @@ int ActivateTarget(TargetEntity *target, uint64_t duration_ms, uint8_t points)
         error = pthread_create(&thread, &attr, target_ir_worker, target);
         if (error != 0) {
             target->active = false;
+            if (uses_servo) {
+                servo_in_use = false;
+            }
         }
     }
     pthread_mutex_unlock(&target_lock);
     pthread_attr_destroy(&attr);
     return error;
+}
+
+int ActivateTarget(TargetEntity *target, uint64_t duration_ms, uint8_t points)
+{
+    return activate_target(target, duration_ms, points, false);
+}
+
+int ServoActivateTarget(TargetEntity *target, uint64_t duration_ms, uint8_t points)
+{
+    return activate_target(target, duration_ms, points, true);
 }
 
 static bool score_hit(const TargetEntity *target, int player, uint64_t stamp_ns)
@@ -133,15 +141,29 @@ static void *target_ir_worker(void *arg)
 {
     TargetEntity *target = arg;
     int accepted = NO_HIT;
+    bool servo_initialized = false;
+    if (target->uses_servo) {
+        if (servoInit() < 0) {
+            accepted = -1;
+            goto finished;
+        }
+        servo_initialized = true;
+        if (servoOpen() < 0) {
+            accepted = -1;
+            goto finished;
+        }
+    }
     if (ir_receiver_prepare(target->rec) < 0) {
         accepted = -1;
         goto finished;
     }
 
-    uint64_t activated_ns = monotonic_ns();
     set_led(target->TargetNumber, RED);
-    uint64_t deadline_ns = monotonic_ns() + target->duration_ms * UINT64_C(1000000);
-    AudioMixer_queueSound(target->ActivateSound);
+    uint64_t activated_ns = monotonic_ns();
+    uint64_t deadline_ns = activated_ns + target->duration_ms * UINT64_C(1000000);
+    if (target->ActivateSound) {
+        AudioMixer_queueSound(target->ActivateSound);
+    }
     const bool trace_hits = getenv("GALLERY_TRACE_HITS") != NULL;
 
     while (monotonic_ns() < deadline_ns)
@@ -169,8 +191,16 @@ static void *target_ir_worker(void *arg)
     }
     
 
+finished:
+    // Start closing as soon as the hit or deadline ends the active window.
+    if (servo_initialized && servoClose() < 0) {
+        accepted = -1;
+    }
+
     if (accepted == P1_HIT || accepted == P2_HIT) {
-        AudioMixer_queueSound(target->HitSound);
+        if (target->HitSound) {
+            AudioMixer_queueSound(target->HitSound);
+        }
 
         if (accepted == P1_HIT) {
            flash_seq(target, BLUE, GREEN);
@@ -179,9 +209,11 @@ static void *target_ir_worker(void *arg)
         }
     }
 
-finished:
     DeactivateTarget(target);
     pthread_mutex_lock(&target_lock);
+    if (target->uses_servo) {
+        servo_in_use = false;
+    }
     target->ir_result = accepted;
     target->active = false;
     pthread_cond_broadcast(&target_finished);

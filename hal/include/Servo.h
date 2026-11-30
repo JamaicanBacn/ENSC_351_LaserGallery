@@ -1,8 +1,8 @@
-#ifndef Servo_H
-#define Servo_H
+#ifndef LASER_GALLERY_SERVO_H
+#define LASER_GALLERY_SERVO_H
 
-void Runservo(void);
-void servoOpen(void);
-void servoClose(void)
+int servoInit(void);
+int servoOpen(void);
+int servoClose(void);
 
-#endif 
+#endif
