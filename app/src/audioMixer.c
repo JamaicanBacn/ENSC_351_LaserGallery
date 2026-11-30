@@ -7,7 +7,7 @@
 #include <pthread.h>
 #include <stdatomic.h>
 #include <limits.h>
-#include <alloca.h> // needed for mixer
+#include <string.h>
 
 
 static snd_pcm_t *handle;
@@ -46,10 +46,60 @@ static pthread_mutex_t audioMutex = PTHREAD_MUTEX_INITIALIZER;
 
 static pthread_mutex_t volumeMutex = PTHREAD_MUTEX_INITIALIZER;
 static int volume = 0;
+static snd_mixer_t *volumeMixer;
+static snd_mixer_elem_t *volumeControl;
+static long volumeMin, volumeMax;
+
+static void initVolumeMixer(void)
+{
+    snd_mixer_t *mixer;
+    if (snd_mixer_open(&mixer, 0) < 0) {
+        return;
+    }
+
+    if (snd_mixer_attach(mixer, "default") >= 0 &&
+        snd_mixer_selem_register(mixer, NULL, NULL) >= 0 &&
+        snd_mixer_load(mixer) >= 0) {
+        const char *preferred[] = {"Speaker", "Headphone", "PCM", "Master"};
+        size_t bestRank = sizeof preferred / sizeof preferred[0] + 1;
+        for (snd_mixer_elem_t *elem = snd_mixer_first_elem(mixer); elem;
+             elem = snd_mixer_elem_next(elem)) {
+            if (!snd_mixer_selem_is_active(elem) ||
+                !snd_mixer_selem_has_playback_volume(elem)) {
+                continue;
+            }
+            size_t rank = 0;
+            const char *name = snd_mixer_selem_get_name(elem);
+            while (rank < sizeof preferred / sizeof preferred[0] &&
+                   strcmp(name, preferred[rank]) != 0) {
+                ++rank;
+            }
+            long min, max;
+            if (rank < bestRank &&
+                snd_mixer_selem_get_playback_volume_range(elem, &min, &max) >= 0 &&
+                max > min) {
+                volumeControl = elem;
+                volumeMin = min;
+                volumeMax = max;
+                bestRank = rank;
+            }
+        }
+    }
+
+    if (volumeControl) {
+        volumeMixer = mixer;
+    } else {
+        snd_mixer_close(mixer);
+    }
+}
 
 void AudioMixer_init(void)
 {
-	AudioMixer_setVolume(DEFAULT_VOLUME);
+    initVolumeMixer();
+    if (!volumeControl) {
+        fprintf(stderr, "Using software volume for game audio (no ALSA playback volume control).\n");
+    }
+    AudioMixer_setVolume(DEFAULT_VOLUME);
 
 	// Initialize the currently active sound-bites being played
 	// REVISIT:- Implement this. Hint: set the pSound pointer to NULL for each
@@ -201,6 +251,11 @@ void AudioMixer_cleanup(void)
 	// Shutdown the PCM output, allowing any pending sound to play out (drain)
 	snd_pcm_drain(handle);
 	snd_pcm_close(handle);
+    if (volumeMixer) {
+        snd_mixer_close(volumeMixer);
+        volumeMixer = NULL;
+        volumeControl = NULL;
+    }
 
 	// Free playback buffer
 	// (note that any wave files read into wavedata_t records must be freed
@@ -223,41 +278,23 @@ int AudioMixer_getVolume()
 	return current;
 }
 
-// Function copied from:
-// http://stackoverflow.com/questions/6787318/set-alsa-master-volume-from-c-code
-// Written by user "trenki".
 static void setVolumeLocked(int newVolume)
 {
-	// Ensure volume is reasonable; If so, cache it for later getVolume() calls.
-	if (newVolume < 0 || newVolume > AUDIOMIXER_MAX_VOLUME) {
-		fprintf(stderr, "ERROR: Volume must be between 0 and 100.\n");
-		return;
-	}
-	volume = newVolume;
+    if (newVolume < 0 || newVolume > AUDIOMIXER_MAX_VOLUME) {
+        fprintf(stderr, "ERROR: Volume must be between 0 and 100.\n");
+        return;
+    }
 
-    long min, max;
-    snd_mixer_t *mixerHandle;
-    snd_mixer_selem_id_t *sid;
-    const char *card = "default";
-    // const char *selem_name = "PCM";	// For ZEN cape
-    const char *selem_name = "Speaker";	// For USB Audio
-
-    snd_mixer_open(&mixerHandle, 0);
-    snd_mixer_attach(mixerHandle, card);
-    snd_mixer_selem_register(mixerHandle, NULL, NULL);
-    snd_mixer_load(mixerHandle);
-
-    snd_mixer_selem_id_alloca(&sid);
-    snd_mixer_selem_id_set_index(sid, 0);
-    snd_mixer_selem_id_set_name(sid, selem_name);
-    snd_mixer_elem_t* elem = snd_mixer_find_selem(mixerHandle, sid);
-
-    snd_mixer_selem_get_playback_volume_range(elem, &min, &max);
-    snd_mixer_selem_set_playback_volume_all(elem, volume * max / 100);
-
-    snd_mixer_close(mixerHandle);
+    if (volumeControl) {
+        long level = volumeMin + (volumeMax - volumeMin) * newVolume / AUDIOMIXER_MAX_VOLUME;
+        int result = snd_mixer_selem_set_playback_volume_all(volumeControl, level);
+        if (result < 0) {
+            fprintf(stderr, "ALSA volume: %s\n", snd_strerror(result));
+            return;
+        }
+    }
+    volume = newVolume;
 }
-
 
 void AudioMixer_setVolume(int value)
 {
@@ -386,7 +423,13 @@ void* playbackThread(void* _arg)
 
 	while (!stopping) {
 		// Generate next block of audio
-		fillPlaybackBuffer(playbackBuffer, playbackBufferSize);
+        fillPlaybackBuffer(playbackBuffer, playbackBufferSize);
+        if (!volumeControl) {
+            int gain = AudioMixer_getVolume();
+            for (unsigned long i = 0; i < playbackBufferSize; ++i) {
+                playbackBuffer[i] = playbackBuffer[i] * gain / AUDIOMIXER_MAX_VOLUME;
+            }
+        }
 
 		// Output the audio
 		snd_pcm_sframes_t frames = snd_pcm_writei(handle,

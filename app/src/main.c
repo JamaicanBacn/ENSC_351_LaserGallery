@@ -5,7 +5,10 @@
 #include "audioMixer.h"
 #include "Target.h"
 #include "audio.h"
+#include "rotaryEncoder.h"
+#include "GameUi.h"
 
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
 #include <stdint.h>
@@ -15,8 +18,13 @@
 #define GPIO_PATH   "/dev/gpiochip2"
 #define SECOND 1000000
 
-// The board has one servo on GPIO12, attached to mummy target 1.
-enum { SERVO_TARGET_INDEX = 2, SERVO_TEST_WINDOW_MS = 5000 };
+// The single GPIO12 servo is attached to mummy target 3.
+enum {
+    SERVO_TARGET_INDEX = 2,
+    HIT_WINDOW_MS = 5000,
+    BETWEEN_TARGETS_MS = 5000,
+    UI_POLL_MS = 100
+};
 
 
 const GPIOCHIP0_OFFSETS gpiochip0_offsets = {
@@ -75,7 +83,8 @@ enum TargetTypes Types[RINGS] = {
 
 };
 
-int CompleteGameClean(void);
+static void CompleteGameClean(void);
+static int play_round(void);
 void GameSetup(void);
 void InitTargets();
 
@@ -161,10 +170,10 @@ static int test_servo(int index)
     TargetEntity target;
     EntityInit(&target, &receiver, &LED_RINGS[index], NULL, NULL);
     printf("Opening mummy %d. Once its LED turns red, aim the IR remote at it or wait %d seconds.\n",
-           index + 1, SERVO_TEST_WINDOW_MS / 1000);
+           index + 1, HIT_WINDOW_MS / 1000);
     fflush(stdout);
 
-    int error = ServoActivateTarget(&target, SERVO_TEST_WINDOW_MS, 0);
+    int error = ServoActivateTarget(&target, HIT_WINDOW_MS, 0);
     int result = -1;
     if (error != 0) {
         fprintf(stderr, "Could not start servo test: %s\n", strerror(error));
@@ -183,129 +192,87 @@ static int test_servo(int index)
     return result < 0 ? EXIT_FAILURE : EXIT_SUCCESS;
 }
 
-static void sleepForMs(long long delayInMs)
+static void wait_before_next_target(unsigned int next)
 {
-    const long long NS_PER_MS = 1000 * 1000;
-    const long long NS_PER_SECOND = 1000000000;
-    long long delayNs = delayInMs * NS_PER_MS;
-    int seconds = delayNs / NS_PER_SECOND;
-    int nanoseconds = delayNs % NS_PER_SECOND;
-    struct timespec reqDelay = {seconds, nanoseconds};
-    nanosleep(&reqDelay, (struct timespec *) NULL);
+    uint64_t deadline = monotonic_ns() + BETWEEN_TARGETS_MS * UINT64_C(1000000);
+    GameUi_setStage(UI_GAP, next, deadline, BETWEEN_TARGETS_MS);
+    for (int elapsed = 0; elapsed < BETWEEN_TARGETS_MS && !GameUi_endRequested();
+         elapsed += UI_POLL_MS) {
+        struct timespec delay = {.tv_nsec = UI_POLL_MS * 1000000L};
+        while (nanosleep(&delay, &delay) < 0 && errno == EINTR) {
+        }
+    }
 }
 
 int main(int argc, char *argv[])
 {
-    if (argc != 1) {
-        if (argc == 3) {
-            char *end;
-            long target = strtol(argv[2], &end, 10);
-            if (*end == '\0' && target >= 1 && target <= RINGS) {
-                int index = (int)target - 1;
-                if (strcmp(argv[1], "--test-ring") == 0) {
-                    return test_ring(index);
-                }
-                if (strcmp(argv[1], "--test-ir") == 0) {
-                    return test_ir(index);
-                }
-                if (strcmp(argv[1], "--test-servo") == 0 ||
-                    strcmp(argv[1], "--test-Servo") == 0) {
-                    return test_servo(index);
-                }
+    if (argc == 1) {
+        return GameUi_launch();
+    }
+    if (argc == 2 && strcmp(argv[1], "--play") == 0) {
+        return GameUi_runRound(play_round);
+    }
+    if (argc == 3) {
+        char *end;
+        long target = strtol(argv[2], &end, 10);
+        if (*end == '\0' && target >= 1 && target <= RINGS) {
+            int index = (int)target - 1;
+            if (strcmp(argv[1], "--test-ring") == 0) {
+                return test_ring(index);
+            }
+            if (strcmp(argv[1], "--test-ir") == 0) {
+                return test_ir(index);
+            }
+            if (strcmp(argv[1], "--test-servo") == 0 ||
+                strcmp(argv[1], "--test-Servo") == 0) {
+                return test_servo(index);
             }
         }
-        fprintf(stderr, "Usage: %s [--test-ring 1-%d | --test-ir 1-%d | --test-servo %d]\n",
-                argv[0], RINGS, RINGS, SERVO_TARGET_INDEX + 1);
-        return EXIT_FAILURE;
     }
+    fprintf(stderr, "Usage: %s [--play | --test-ring 1-%d | --test-ir 1-%d | --test-servo %d]\n",
+            argv[0], RINGS, RINGS, SERVO_TARGET_INDEX + 1);
+    return EXIT_FAILURE;
+}
 
+static int play_round(void)
+{
     GameSetup();
+    int status = EXIT_SUCCESS;
+    for (unsigned int i = 0; i < RINGS && !GameUi_endRequested(); ++i) {
+        TargetEntity *target = &Targets[i];
+        GameUi_setStage(UI_ACTIVATING, i, 0, 0);
+        int error = i == SERVO_TARGET_INDEX
+            ? ServoActivateTarget(target, HIT_WINDOW_MS, 50)
+            : ActivateTarget(target, HIT_WINDOW_MS, 10);
+        if (error != 0) {
+            fprintf(stderr, "Could not activate target %u: %s\n", i + 1, strerror(error));
+            status = EXIT_FAILURE;
+        } else if (WaitForTarget(target) < 0) {
+            fprintf(stderr, "Hardware error on target %u\n", i + 1);
+            status = EXIT_FAILURE;
+        }
 
-    int status = EXIT_SUCCESS; 
-    int error = 0;
-
-
-    error = ActivateTarget(&Targets[0], 5000, 10);
-    if (error != 0) {
-        fprintf(stderr, "Could not activate target 5: %s\n", strerror(error));
-        status = EXIT_FAILURE;
+        if (i + 1 < RINGS && !GameUi_endRequested()) {
+            wait_before_next_target(i + 1);
+        }
     }
 
-    WaitForTarget(&Targets[0]);
-    sleepForMs(5000);
-
-    error = ActivateTarget(&Targets[1], 5000, 10);
-    if (error != 0) {
-        fprintf(stderr, "Could not activate target 5: %s\n", strerror(error));
-        status = EXIT_FAILURE;
-    }
-    
-    WaitForTarget(&Targets[1]);
-    sleepForMs(5000);
-
-    error = ServoActivateTarget(&Targets[SERVO_TARGET_INDEX], 5000, 50);
-    if (error != 0) {
-        fprintf(stderr, "Could not activate target 1: %s\n", strerror(error));
-        status = EXIT_FAILURE;
-    }
-
-    WaitForTarget(&Targets[2]);
-    sleepForMs(5000);
-
-
-   error = ActivateTarget(&Targets[3], 5000, 10);
-    if (error != 0) {
-        fprintf(stderr, "Could not activate target 5: %s\n", strerror(error));
-        status = EXIT_FAILURE;
-    }
-
-    WaitForTarget(&Targets[3]);
-    sleepForMs(5000);
-
-
-   error = ActivateTarget(&Targets[4], 5000, 10);
-    if (error != 0) {
-        fprintf(stderr, "Could not activate target 5: %s\n", strerror(error));
-        status = EXIT_FAILURE;
-    }
-
-    WaitForTarget(&Targets[4]);
-    sleepForMs(5000);
-
-    error = ActivateTarget(&Targets[5], 5000, 10);
-    if (error != 0) {
-        fprintf(stderr, "Could not activate target 1: %s\n", strerror(error));
-        status = EXIT_FAILURE;
-    }
-
-
-    if (CompleteGameClean() != 0) {
-        status = EXIT_FAILURE;
-    }
-
-
-    printf("FINAL SCORES: Player1 -> %" PRIu64 ", Player2 -> %" PRIu64 "\n", P1_points, P2_points);
+    GameUi_setStage(UI_FINISHING, 0, 0, 0);
+    CompleteGameClean();
+    uint64_t player1, player2;
+    Target_getScores(&player1, &player2);
+    printf("FINAL SCORES: Player1 -> %" PRIu64 ", Player2 -> %" PRIu64 "\n", player1, player2);
     return status;
 }
 
-int CompleteGameClean(void)
+static void CompleteGameClean(void)
 {
-    int status = 0;
-    for (int i = 0; i < RINGS; ++i) {
-        if (WaitForTarget(&Targets[i]) < 0) {
-            fprintf(stderr, "Hardware error on target %d\n", i + 1);
-            status = -1;
-        }
-    }
-
+    RotaryEncoder_stop();
     audio_cleanup();
-
     for (int i = 0; i < RINGS; ++i) {
         ir_receiver_cleanup(&receivers[i]);
     }
-
     END();
-    return status;
 }
 
 void InitTarget( int TargetIndex , enum TargetTypes type)
@@ -324,10 +291,17 @@ void InitTarget( int TargetIndex , enum TargetTypes type)
     }
 }
 
+static void adjust_volume_for_encoder(int direction)
+{
+    AudioMixer_adjustVolume(direction * 5);
+    GameUi_setVolume(AudioMixer_getVolume());
+}
+
 void GameSetup(void)
 {
 
     audio_init();
+    GameUi_setVolume(AudioMixer_getVolume());
     led_init();
     AudioMixer_queueSound(&sounds[AUDIO_GAME_MUSIC]);
  
@@ -345,7 +319,10 @@ void GameSetup(void)
     for(int TargetNumber = 0; TargetNumber < RINGS ; TargetNumber++)
     {
         InitTarget( TargetNumber , Types[TargetNumber]);
-    } 
+    }
 
-
+    if (RotaryEncoder_start(GPIOCHIP_2_PATH, gpiochip2_offsets.GPIO_5_OFFSET,
+                            gpiochip2_offsets.GPIO_6_OFFSET, adjust_volume_for_encoder) < 0) {
+        perror("Rotary encoder");
+    }
 }

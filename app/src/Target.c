@@ -2,6 +2,7 @@
 #include "audioMixer.h"
 #include "errno.h"
 #include "Servo.h"
+#include "GameUi.h"
 
 #include "LED_RINGS.h"
 #include <inttypes.h>
@@ -110,6 +111,14 @@ int ServoActivateTarget(TargetEntity *target, uint64_t duration_ms, uint8_t poin
     return activate_target(target, duration_ms, points, true);
 }
 
+void Target_getScores(uint64_t *player1, uint64_t *player2)
+{
+    pthread_mutex_lock(&PointMutex);
+    *player1 = P1_points;
+    *player2 = P2_points;
+    pthread_mutex_unlock(&PointMutex);
+}
+
 static bool score_hit(const TargetEntity *target, int player, uint64_t stamp_ns)
 {
     pthread_mutex_lock(&PointMutex);
@@ -133,6 +142,7 @@ static bool score_hit(const TargetEntity *target, int player, uint64_t stamp_ns)
     } else {
         P2_points += target->PointValue;
     }
+    GameUi_recordHit(target->TargetNumber, P1_points, P2_points);
     pthread_mutex_unlock(&PointMutex);
     return true;
 }
@@ -142,6 +152,9 @@ static void *target_ir_worker(void *arg)
     TargetEntity *target = arg;
     int accepted = NO_HIT;
     bool servo_initialized = false;
+    if (GameUi_endRequested()) {
+        goto finished;
+    }
     if (target->uses_servo) {
         if (servoInit() < 0) {
             accepted = -1;
@@ -153,6 +166,9 @@ static void *target_ir_worker(void *arg)
             goto finished;
         }
     }
+    if (GameUi_endRequested()) {
+        goto finished;
+    }
     if (ir_receiver_prepare(target->rec) < 0) {
         accepted = -1;
         goto finished;
@@ -161,12 +177,13 @@ static void *target_ir_worker(void *arg)
     set_led(target->TargetNumber, RED);
     uint64_t activated_ns = monotonic_ns();
     uint64_t deadline_ns = activated_ns + target->duration_ms * UINT64_C(1000000);
+    GameUi_setStage(UI_ACTIVE, target->TargetNumber, deadline_ns, (unsigned int)target->duration_ms);
     if (target->ActivateSound) {
         AudioMixer_queueSound(target->ActivateSound);
     }
     const bool trace_hits = getenv("GALLERY_TRACE_HITS") != NULL;
 
-    while (monotonic_ns() < deadline_ns)
+    while (!GameUi_endRequested() && monotonic_ns() < deadline_ns)
     {
         uint64_t hit_stamp_ns;
         int result = read_IR_REC(target->rec, activated_ns, deadline_ns, &hit_stamp_ns);
@@ -176,6 +193,9 @@ static void *target_ir_worker(void *arg)
             break;
         }
 
+        if (GameUi_endRequested()) {
+            break;
+        }
         if (result == P1_HIT || result == P2_HIT) {
             bool scored = score_hit(target, result, hit_stamp_ns);
             if (trace_hits) {
@@ -192,6 +212,7 @@ static void *target_ir_worker(void *arg)
     
 
 finished:
+    GameUi_setStage(UI_SETTLING, target->TargetNumber, 0, 0);
     // Start closing as soon as the hit or deadline ends the active window.
     if (servo_initialized && servoClose() < 0) {
         accepted = -1;
