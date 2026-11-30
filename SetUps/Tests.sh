@@ -22,4 +22,6 @@ echo "TESTING IR SENSOR"
 echo "TESTING SERVO"
 
 sudo beagle-pwm-export --pin hat-32
+sudo beagle-pwm-export --pin hat-33
+./ENSC351_GALLERY --test-servo 1
 ./ENSC351_GALLERY --test-servo 3

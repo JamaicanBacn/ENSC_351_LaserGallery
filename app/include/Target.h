@@ -49,7 +49,9 @@ extern pthread_t LedID;
 void EntityInit( TargetEntity* Entity, IRReceiver* rec , LED* led_addr , wavedata_t* hit_sound , wavedata_t* activate_sound);
 // Start a target asynchronously. Returns zero or a pthread error code.
 int ActivateTarget(TargetEntity* target , uint64_t duration_ms , uint8_t points );
-// Start a mummy asynchronously using the single GPIO12 servo.
+// Mummy targets (0-based) driven by servo 0 (GPIO12) and servo 1 (GPIO13).
+enum { SERVO0_TARGET = 2, SERVO1_TARGET = 0 };
+// Start a mummy asynchronously using its servo. Only valid for the targets above.
 int ServoActivateTarget(TargetEntity *target, uint64_t duration_ms, uint8_t points);
 // Wait for target effects to finish. A negative result indicates a hardware error.
 int WaitForTarget(TargetEntity *target);

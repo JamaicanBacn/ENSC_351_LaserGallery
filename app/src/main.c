@@ -15,8 +15,7 @@
 #define GPIO_PATH   "/dev/gpiochip2"
 #define SECOND 1000000
 
-// The board has one servo on GPIO12, attached to mummy target 1.
-enum { SERVO_TARGET_INDEX = 2, SERVO_TEST_WINDOW_MS = 5000 };
+enum { SERVO_TEST_WINDOW_MS = 5000 };
 
 
 const GPIOCHIP0_OFFSETS gpiochip0_offsets = {
@@ -146,9 +145,9 @@ static int test_ir(int target)
 
 static int test_servo(int index)
 {
-    if (index != SERVO_TARGET_INDEX) {
-        fprintf(stderr, "The GPIO12 servo is assigned to target %d.\n",
-                SERVO_TARGET_INDEX + 1);
+    if (index != SERVO0_TARGET && index != SERVO1_TARGET) {
+        fprintf(stderr, "The servos are assigned to targets %d and %d.\n",
+                SERVO1_TARGET + 1, SERVO0_TARGET + 1);
         return EXIT_FAILURE;
     }
 
@@ -214,8 +213,8 @@ int main(int argc, char *argv[])
                 }
             }
         }
-        fprintf(stderr, "Usage: %s [--test-ring 1-%d | --test-ir 1-%d | --test-servo %d]\n",
-                argv[0], RINGS, RINGS, SERVO_TARGET_INDEX + 1);
+        fprintf(stderr, "Usage: %s [--test-ring 1-%d | --test-ir 1-%d | --test-servo %d|%d]\n",
+                argv[0], RINGS, RINGS, SERVO1_TARGET + 1, SERVO0_TARGET + 1);
         return EXIT_FAILURE;
     }
 
@@ -225,7 +224,7 @@ int main(int argc, char *argv[])
     int error = 0;
 
 
-    error = ActivateTarget(&Targets[0], 5000, 10);
+    error = ServoActivateTarget(&Targets[SERVO1_TARGET], 5000, 10);
     if (error != 0) {
         fprintf(stderr, "Could not activate target 5: %s\n", strerror(error));
         status = EXIT_FAILURE;
@@ -243,7 +242,7 @@ int main(int argc, char *argv[])
     WaitForTarget(&Targets[1]);
     sleepForMs(5000);
 
-    error = ServoActivateTarget(&Targets[SERVO_TARGET_INDEX], 5000, 50);
+    error = ServoActivateTarget(&Targets[SERVO0_TARGET], 5000, 50);
     if (error != 0) {
         fprintf(stderr, "Could not activate target 1: %s\n", strerror(error));
         status = EXIT_FAILURE;

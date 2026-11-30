@@ -6,3 +6,4 @@ cd -- "$script_dir/.."
 
 echo "InitPWM"
 sudo beagle-pwm-export --pin hat-32
+sudo beagle-pwm-export --pin hat-33
