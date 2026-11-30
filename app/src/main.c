@@ -243,11 +243,15 @@ int main(int argc, char *argv[])
         status = EXIT_FAILURE;
     }
 
+    sleepForMs(5000);
+
    error = ActivateTarget(&Targets[3], 5000, 10);
     if (error != 0) {
         fprintf(stderr, "Could not activate target 5: %s\n", strerror(error));
         status = EXIT_FAILURE;
     }
+
+    sleepForMs(5000);
 
    error = ActivateTarget(&Targets[4], 5000, 10);
     if (error != 0) {
@@ -255,17 +259,22 @@ int main(int argc, char *argv[])
         status = EXIT_FAILURE;
     }
 
-    error = ActivateTarget(&Targets[5], 5000, 50);
+    sleepForMs(5000);
+
+    error = ActivateTarget(&Targets[5], 5000, 10);
     if (error != 0) {
         fprintf(stderr, "Could not activate target 1: %s\n", strerror(error));
         status = EXIT_FAILURE;
     }
 
+    sleepForMs(5000);
 
 
     if (CompleteGameClean() != 0) {
         status = EXIT_FAILURE;
     }
+
+    sleepForMs(5000);
 
     printf("FINAL SCORES: Player1 -> %" PRIu64 ", Player2 -> %" PRIu64 "\n", P1_points, P2_points);
     return status;
