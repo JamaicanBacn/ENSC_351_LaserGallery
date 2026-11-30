@@ -1,6 +1,8 @@
 #!/bin/sh
 set -eu
 
+LIBSEAT_BACKEND="${LIBSEAT_BACKEND:-logind}" cage -- "$@"
+
 script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 cd -- "$script_dir/.."
 url=http://127.0.0.1:8080
