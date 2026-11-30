@@ -278,10 +278,6 @@ int main(int argc, char *argv[])
         status = EXIT_FAILURE;
     }
 
-    WaitForTarget(&Targets[5]);
-    sleepForMs(5000);
-
-
 
     if (CompleteGameClean() != 0) {
         status = EXIT_FAILURE;
