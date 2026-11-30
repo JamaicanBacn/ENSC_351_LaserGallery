@@ -16,7 +16,7 @@
 #define SECOND 1000000
 
 // The board has one servo on GPIO12, attached to mummy target 1.
-enum { SERVO_TARGET_INDEX = 0, SERVO_TEST_WINDOW_MS = 5000 };
+enum { SERVO_TARGET_INDEX = 2, SERVO_TEST_WINDOW_MS = 5000 };
 
 
 const GPIOCHIP0_OFFSETS gpiochip0_offsets = {
@@ -216,6 +216,7 @@ int main(int argc, char *argv[])
         fprintf(stderr, "Could not activate target 1: %s\n", strerror(error));
         status = EXIT_FAILURE;
     }
+    
     error = ActivateTarget(&Targets[4], 5000, 10);
     if (error != 0) {
         fprintf(stderr, "Could not activate target 5: %s\n", strerror(error));
@@ -280,7 +281,6 @@ void GameSetup(void)
     {
         if( ir_receiver_init( &receivers[i] , GPIOCHIP_2_PATH , target_offsets[i]) < 0 )
         {
-            // if the Ir rec fails then end the program
             exit(1);
         }
     }
@@ -289,4 +289,6 @@ void GameSetup(void)
     {
         InitTarget( TargetNumber , Types[TargetNumber]);
     } 
+
+
 }
