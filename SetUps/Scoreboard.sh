@@ -38,6 +38,15 @@ else
     exit 1
 fi
 
+launch_browser() {
+    if [ "$compositor" = cage ]; then
+        printf 'Opening %s fullscreen in Cage.\n' "$1"
+        LIBSEAT_BACKEND="${LIBSEAT_BACKEND:-logind}" cage -s -- "$@"
+    else
+        "$@"
+    fi
+}
+
 ready() {
     python3 -c 'import urllib.request as http
 opener = http.build_opener(http.ProxyHandler({}))
@@ -76,19 +85,14 @@ for attempt in 1 2 3 4 5 6 7 8 9 10; do
                 if [ "$platform" = wayland ]; then
                     export MOZ_ENABLE_WAYLAND=1
                 fi
-                set -- "$browser" --no-remote --profile "$profile" --kiosk "$url/"
+                launch_browser "$browser" --no-remote --profile "$profile" --kiosk "$url/"
                 ;;
             *)
-                set -- "$browser" --ozone-platform="$platform" --kiosk --no-first-run \
+                launch_browser "$browser" --ozone-platform="$platform" --kiosk --no-first-run \
                     --user-data-dir="$profile" "$url/"
                 ;;
         esac
-        if [ "$compositor" = cage ]; then
-            cage -- "$@"
-        else
-            "$@"
-        fi
-        exit
+        exit 0
     fi
     sleep 0.3
 done

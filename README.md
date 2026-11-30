@@ -2,9 +2,9 @@
 
 ## Mummy Shootout HDMI kiosk
 
-Connect the display's power, HDMI, and its USB touch data cable. The Beagle desktop supplies the HDMI picture and passes USB touch input to the kiosk browser. Use Python 3 and Chromium or Firefox ESR. A console-only image can use Cage from a local HDMI console.
+Connect the display's power, HDMI, and its USB touch data cable. The Beagle's graphical session supplies the HDMI picture and passes USB touch input to the kiosk browser. Use Python 3 and Chromium or Firefox ESR. On a console-only Debian image, install Cage with `sudo apt install cage` and log in as your normal user on the local HDMI text console. The launcher uses Cage with logind and allows VT switching with Ctrl+Alt+F2.
 
-From a terminal in the Beagle desktop, enter the staged game directory. The default is `$HOME/public/ENSC351_PROJECT_STAGE`. CMake's `LASER_GALLERY_DEPLOY_DIR` setting can select another directory.
+From the Beagle desktop terminal or local HDMI text console, enter the staged game directory. The default is `$HOME/public/ENSC351_PROJECT_STAGE`. CMake's `LASER_GALLERY_DEPLOY_DIR` setting can select another directory.
 
 ```sh
 ./SetUps/SerialSetup.sh
