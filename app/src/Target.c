@@ -1,6 +1,8 @@
 #include "Target.h"
 #include "audioMixer.h"
 #include "errno.h"
+#include "Servo.h"
+
 #include "LED_RINGS.h"
 #include <inttypes.h>
 #include <stdatomic.h>
@@ -56,6 +58,15 @@ static uint64_t monotonic_ns(void)
 
     return (uint64_t)now.tv_sec * UINT64_C(1000000000)
          + (uint64_t)now.tv_nsec;
+}
+
+int ServoActivateTarget(TargetEntity *target, uint64_t duration_ms, uint8_t points)
+{
+    servoOpen();
+    int error = ActivateTarget( target, duration_ms, points);
+    servoClose();
+
+    return error;
 }
 
 int ActivateTarget(TargetEntity *target, uint64_t duration_ms, uint8_t points)

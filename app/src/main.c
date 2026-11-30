@@ -5,17 +5,15 @@
 #include "audioMixer.h"
 #include "Target.h"
 #include "audio.h"
+#include "Servo.h"
 
 #include <stdio.h>
 #include <string.h>
 #include <stdint.h>
-#include <sys/ioctl.h>
-#include <unistd.h>
 #include <inttypes.h>
 #include <time.h>
 
 #define GPIO_PATH   "/dev/gpiochip2"
-#define USB0_path "/dev/ttyUSB0"
 #define SECOND 1000000
 
 
@@ -158,6 +156,10 @@ int main(int argc, char *argv[])
                 if (strcmp(argv[1], "--test-ir") == 0) {
                     return test_ir(index);
                 }
+                if (strcmp(argv[1], "--test-Servo") == 0) {
+                    return test_Servo(index);
+                }
+                
             }
         }
         fprintf(stderr, "Usage: %s [--test-ring|--test-ir 1-%d]\n", argv[0], RINGS);

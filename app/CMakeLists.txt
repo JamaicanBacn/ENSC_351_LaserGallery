@@ -6,9 +6,9 @@ add_executable( ENSC351_GALLERY ${MY_SOURCES})
 
 target_link_libraries( ENSC351_GALLERY PRIVATE asound hal gpiod m)
 
-set(LASER_GALLERY_DEPLOY_DIR "${CMAKE_BINARY_DIR}/stage" CACHE PATH
+set(LASER_GALLERY_DEPLOY_DIR "$ENV{HOME}/public/ENSC351_PROJECT_STAGE" CACHE PATH
     "Directory for the game, audio assets, and launcher")
-
+    
 add_custom_command(TARGET ENSC351_GALLERY POST_BUILD
     COMMAND "${CMAKE_COMMAND}" -E make_directory "${LASER_GALLERY_DEPLOY_DIR}"
     COMMAND "${CMAKE_COMMAND}" -E copy
