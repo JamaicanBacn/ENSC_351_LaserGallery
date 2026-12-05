@@ -16,6 +16,7 @@ void audio_init(void)
     AudioMixer_init();
     for (int i = 0; i < AUDIO_SOUND_COUNT; ++i) {
         AudioMixer_readWaveFileIntoMemory(wavPaths[i], &sounds[i]);
+        sounds[i].volumeIndex = i;
     }
 }
 

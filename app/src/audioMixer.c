@@ -8,11 +8,12 @@
 #include <stdatomic.h>
 #include <limits.h>
 #include <string.h>
+#include <time.h>
 
 
 static snd_pcm_t *handle;
 
-#define DEFAULT_VOLUME 80
+#define DEFAULT_VOLUME 100
 
 #define SAMPLE_RATE 44100
 #define NUM_CHANNELS 1
@@ -180,6 +181,7 @@ void AudioMixer_readWaveFileIntoMemory(char *fileName, wavedata_t *pSound)
 
 	// Read PCM data from wave file into memory
 	int samplesRead = fread(pSound->pData, SAMPLE_SIZE, pSound->numSamples, file);
+	fclose(file);
 	if (samplesRead != pSound->numSamples) {
 		fprintf(stderr, "ERROR: Unable to read %d samples from file %s (read %d).\n",
 				pSound->numSamples, fileName, samplesRead);
@@ -238,6 +240,15 @@ void AudioMixer_queueSound(wavedata_t *pSound)
 
 
 
+}
+
+void AudioMixer_playExclusive(wavedata_t *pSound)
+{
+    assert(pSound && pSound->numSamples > 0 && pSound->pData);
+    pthread_mutex_lock(&audioMutex);
+    memset(soundBites, 0, sizeof(soundBites));
+    soundBites[0].pSound = pSound;
+    pthread_mutex_unlock(&audioMutex);
 }
 
 void AudioMixer_cleanup(void)
@@ -313,6 +324,24 @@ void AudioMixer_adjustVolume(int delta)
     pthread_mutex_unlock(&volumeMutex);
 }
 
+// Read the persisted per-sound gains on the playback thread so changes apply live.
+static int soundGains[6] = {100, 100, 100, 100, 100, 100};
+static void refreshSoundGains(void)
+{
+    static time_t lastSecond;
+    struct timespec now;
+    if (clock_gettime(CLOCK_MONOTONIC, &now) != 0 || now.tv_sec == lastSecond) return;
+    lastSecond = now.tv_sec;
+    FILE *file = fopen("sound-volumes.txt", "r");
+    if (!file) return;
+    int values[6];
+    int count = fscanf(file, "%d %d %d %d %d %d", &values[0], &values[1], &values[2], &values[3], &values[4], &values[5]);
+    fclose(file);
+    if (count != 6) return;
+    for (int i = 0; i < 6; ++i) if (values[i] < 0 || values[i] > 100) return;
+    memcpy(soundGains, values, sizeof soundGains);
+}
+
 // Fill the buff array with new PCM values to output.
 //    buff: buffer to fill with new PCM data from sound bites.
 //    size: the number of *values* to store into buff
@@ -375,13 +404,14 @@ static void fillPlaybackBuffer(short *buff, int size)
 		if( pSound == NULL) continue;
 
 		int samples = pSound->numSamples;
+        int gain = pSound->volumeIndex >= 0 && pSound->volumeIndex < 6 ? soundGains[pSound->volumeIndex] : 100;
 
 		for(int j = 0; j < size && location < samples; j++ )
 		{
 
 			
 
-			int PCM = buff[j] + pSound->pData[location];
+			int PCM = buff[j] + pSound->pData[location] * gain / 100;
 
 			if( PCM >= SHRT_MAX )
 			{
@@ -423,6 +453,7 @@ void* playbackThread(void* _arg)
 
 	while (!stopping) {
 		// Generate next block of audio
+        refreshSoundGains();
         fillPlaybackBuffer(playbackBuffer, playbackBufferSize);
         if (!volumeControl) {
             int gain = AudioMixer_getVolume();

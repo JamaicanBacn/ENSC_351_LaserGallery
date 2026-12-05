@@ -44,6 +44,8 @@ extern uint64_t P1_points;
 extern uint64_t P2_points;
 
 void Target_getScores(uint64_t *player1, uint64_t *player2);
+void Target_setScoringMode(unsigned int mode);
+unsigned int Target_getStreak(void);
 
 extern atomic_bool stop;
 extern pthread_t LedID;

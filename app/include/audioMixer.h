@@ -6,6 +6,7 @@
 typedef struct {
 	int numSamples;
 	short *pData;
+    int volumeIndex;
 } wavedata_t;
 
 #define AUDIOMIXER_MAX_VOLUME 100
@@ -23,6 +24,8 @@ void AudioMixer_freeWaveFileData(wavedata_t *pSound);
 
 // Queue up another sound bite to play as soon as possible.
 void AudioMixer_queueSound(wavedata_t *pSound);
+// Stop any playing sounds and start this one.
+void AudioMixer_playExclusive(wavedata_t *pSound);
 
 // Get/set the volume.
 // setVolume() function posted by StackOverflow user "trenki" at:

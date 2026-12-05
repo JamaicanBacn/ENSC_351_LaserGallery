@@ -24,6 +24,10 @@ void GameUi_setStage(GameUiStage stage, unsigned int target,
                      uint64_t deadline_ns, unsigned int window_ms);
 void GameUi_recordHit(unsigned int target, uint64_t player1, uint64_t player2);
 void GameUi_setVolume(int volume);
+void GameUi_setRoundDeadline(uint64_t deadline_ns);
+void GameUi_setStreak(unsigned int streak);
 bool GameUi_endRequested(void);
+// During the celebration, let the touchscreen stop it for replay or menu.
+bool GameUi_skipCelebration(void);
 
 #endif

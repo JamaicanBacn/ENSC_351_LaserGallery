@@ -7,6 +7,7 @@
 #include "audio.h"
 #include "rotaryEncoder.h"
 #include "GameUi.h"
+#include "GameModes.h"
 
 #include <errno.h>
 #include <stdio.h>
@@ -22,7 +23,7 @@
 enum {
     SERVO_TARGET_INDEX = 2,
     HIT_WINDOW_MS = 5000,
-    BETWEEN_TARGETS_MS = 5000,
+    ROUND_MS = 60000,
     UI_POLL_MS = 100
 };
 
@@ -88,11 +89,9 @@ static int play_round(void);
 void GameSetup(void);
 void InitTargets();
 
-void Game1();
-void Game2();
-void Game3();
-void Game5();
-void Game6();
+static int Game1(void); static int Game2(void); static int Game3(void);
+static int Game4(void);
+static unsigned int chosen_game = 1;
 
 static int test_ring(int ring)
 {
@@ -192,15 +191,17 @@ static int test_servo(int index)
     return result < 0 ? EXIT_FAILURE : EXIT_SUCCESS;
 }
 
-static void wait_before_next_target(unsigned int next)
+static void wait_before_next_target(unsigned int next, unsigned int gap_ms)
 {
-    uint64_t deadline = monotonic_ns() + BETWEEN_TARGETS_MS * UINT64_C(1000000);
-    GameUi_setStage(UI_GAP, next, deadline, BETWEEN_TARGETS_MS);
-    for (int elapsed = 0; elapsed < BETWEEN_TARGETS_MS && !GameUi_endRequested();
-         elapsed += UI_POLL_MS) {
-        struct timespec delay = {.tv_nsec = UI_POLL_MS * 1000000L};
-        while (nanosleep(&delay, &delay) < 0 && errno == EINTR) {
-        }
+    uint64_t deadline = monotonic_ns() + gap_ms * UINT64_C(1000000);
+    GameUi_setStage(UI_GAP, next, deadline, gap_ms);
+    while (!GameUi_endRequested()) {
+        uint64_t now = monotonic_ns();
+        if (now >= deadline) break;
+        uint64_t remaining = deadline - now;
+        long ns = remaining < UI_POLL_MS * UINT64_C(1000000)
+            ? (long)remaining : UI_POLL_MS * 1000000L;
+        if (ns > 0) { struct timespec delay = {.tv_nsec = ns}; nanosleep(&delay, NULL); }
     }
 }
 
@@ -209,8 +210,20 @@ int main(int argc, char *argv[])
     if (argc == 1) {
         return GameUi_launch();
     }
-    if (argc == 2 && strcmp(argv[1], "--play") == 0) {
-        return GameUi_runRound(play_round);
+    if ((argc == 2 || argc == 3) && strcmp(argv[1], "--play") == 0) {
+        if (argc == 3) {
+            char *end;
+            long mode = strtol(argv[2], &end, 10);
+            if (*argv[2] == '\0' || *end != '\0' || mode < 1 || mode > GAME_MODE_COUNT) {
+                fprintf(stderr, "Game must be between 1 and 4.\n");
+                return EXIT_FAILURE;
+            }
+            chosen_game = (unsigned int)mode;
+        }
+        int result = GameUi_runRound(play_round);
+        /* Hardware and audio are already cleaned up; avoid slow library exit hooks. */
+        fflush(stdout);
+        _Exit(result);
     }
     if (argc == 3) {
         char *end;
@@ -234,30 +247,75 @@ int main(int argc, char *argv[])
     return EXIT_FAILURE;
 }
 
+static int run_mode(unsigned int number)
+{
+    const GameMode *mode = GameModes_get(number);
+    uint64_t deadline = monotonic_ns() + ROUND_MS * UINT64_C(1000000);
+    uint32_t random_state = (uint32_t)monotonic_ns();
+    unsigned int previous = RINGS, turn = 0;
+    int status = EXIT_SUCCESS;
+    Target_setScoringMode(number);
+    GameUi_setRoundDeadline(deadline);
+    while (!GameUi_endRequested()) {
+        uint64_t now = monotonic_ns();
+        if (now >= deadline || (deadline - now) / UINT64_C(1000000) < 1000) break;
+        unsigned int target_index = GameModes_next(mode, turn++, previous, &random_state);
+        /* Quick Draw and Curse Streak skip the mummy inside the coffin. */
+        if (number <= 2 && target_index == SERVO_TARGET_INDEX) continue;
+        previous = target_index;
+        /* Target 3's servo needs time to open and close; do not start it in the last six seconds. */
+        if (target_index == SERVO_TARGET_INDEX && deadline - now < UINT64_C(6000000000)) break;
+        unsigned int window = number == 2 ? GameModes_curseWindow(Target_getStreak()) : mode->window_ms;
+        uint64_t available = (deadline - now) / UINT64_C(1000000);
+        if (target_index == SERVO_TARGET_INDEX) available -= 5400;
+        if (available < window) window = (unsigned int)available;
+        if (window < 1000) break;
+        TargetEntity *target = &Targets[target_index];
+        GameUi_setStage(UI_ACTIVATING, target_index, 0, 0);
+        int error = target_index == SERVO_TARGET_INDEX
+            ? ServoActivateTarget(target, window, 50)
+            : ActivateTarget(target, window, 10);
+        if (error != 0) {
+            fprintf(stderr, "Could not activate target %u: %s\n", target_index + 1, strerror(error));
+            status = EXIT_FAILURE;
+            break;
+        }
+        if (WaitForTarget(target) < 0) {
+            fprintf(stderr, "Hardware error on target %u\n", target_index + 1);
+            status = EXIT_FAILURE;
+            break;
+        }
+        now = monotonic_ns();
+        if (now >= deadline || GameUi_endRequested()) break;
+        unsigned int gap = number == 2 ? GameModes_curseGap(Target_getStreak(), &random_state)
+                                       : GameModes_gap(mode, &random_state);
+        uint64_t remaining = (deadline - now) / UINT64_C(1000000);
+        if (gap > remaining) gap = (unsigned int)remaining;
+        if (gap) wait_before_next_target(target_index, gap);
+    }
+    return status;
+}
+static int Game1(void) { return run_mode(1); }
+static int Game2(void) { return run_mode(2); }
+static int Game3(void) { return run_mode(3); }
+static int Game4(void) { return run_mode(4); }
+
 static int play_round(void)
 {
+    static int (*const games[])(void) = {Game1, Game2, Game3, Game4};
     GameSetup();
-    int status = EXIT_SUCCESS;
-    for (unsigned int i = 0; i < RINGS && !GameUi_endRequested(); ++i) {
-        TargetEntity *target = &Targets[i];
-        GameUi_setStage(UI_ACTIVATING, i, 0, 0);
-        int error = i == SERVO_TARGET_INDEX
-            ? ServoActivateTarget(target, HIT_WINDOW_MS, 50)
-            : ActivateTarget(target, HIT_WINDOW_MS, 10);
-        if (error != 0) {
-            fprintf(stderr, "Could not activate target %u: %s\n", i + 1, strerror(error));
-            status = EXIT_FAILURE;
-        } else if (WaitForTarget(target) < 0) {
-            fprintf(stderr, "Hardware error on target %u\n", i + 1);
-            status = EXIT_FAILURE;
-        }
-
-        if (i + 1 < RINGS && !GameUi_endRequested()) {
-            wait_before_next_target(i + 1);
+    int status = games[chosen_game - 1]();
+    GameUi_setStage(UI_FINISHING, 0, 0, 0);
+    if (status == EXIT_SUCCESS) {
+        AudioMixer_playExclusive(&sounds[AUDIO_CELEBRATION]);
+        /* Let the ending sound finish before the mixer is shut down. */
+        uint64_t duration_ns = (uint64_t)sounds[AUDIO_CELEBRATION].numSamples * UINT64_C(1000000000) / 44100 + UINT64_C(150000000);
+        uint64_t celebration_end = monotonic_ns() + duration_ns;
+        while (monotonic_ns() < celebration_end && !GameUi_skipCelebration()) {
+            struct timespec delay = { .tv_nsec = 20000000L };
+            nanosleep(&delay, NULL);
         }
     }
-
-    GameUi_setStage(UI_FINISHING, 0, 0, 0);
     CompleteGameClean();
     uint64_t player1, player2;
     Target_getScores(&player1, &player2);
@@ -322,7 +380,7 @@ void GameSetup(void)
     }
 
     if (RotaryEncoder_start(GPIOCHIP_2_PATH, gpiochip2_offsets.GPIO_5_OFFSET,
-                            gpiochip2_offsets.GPIO_6_OFFSET, adjust_volume_for_encoder) < 0) {
+                            gpiochip2_offsets.GPIO_13_OFFSET, adjust_volume_for_encoder) < 0) {
         perror("Rotary encoder");
     }
 }

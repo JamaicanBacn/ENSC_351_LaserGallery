@@ -20,10 +20,13 @@ static struct {
     GameUiStage stage;
     unsigned int target;
     uint64_t deadline_ns;
+    uint64_t round_deadline_ns;
     unsigned int window_ms;
     uint64_t player1;
     uint64_t player2;
     unsigned int hit_targets;
+    unsigned int hit_counts[6];
+    unsigned int streak;
     int volume;
 } state = {.volume = -1};
 
@@ -67,9 +70,12 @@ static void publish_state(void)
         "{\"pid\":%ld,\"stage\":\"%s\",\"target\":%u,"
         "\"deadline_ns\":%" PRIu64 ",\"window_ms\":%u,"
         "\"player1\":\"%" PRIu64 "\",\"player2\":\"%" PRIu64 "\","
-        "\"volume\":%d,\"hit_targets\":%u}",
+        "\"volume\":%d,\"hit_targets\":%u,\"round_deadline_ns\":%" PRIu64 ","
+        "\"hit_counts\":[%u,%u,%u,%u,%u,%u],\"streak\":%u}",
         (long)getpid(), stages[state.stage], state.target + 1, state.deadline_ns,
-        state.window_ms, state.player1, state.player2, state.volume, state.hit_targets);
+        state.window_ms, state.player1, state.player2, state.volume, state.hit_targets, state.round_deadline_ns,
+        state.hit_counts[0], state.hit_counts[1], state.hit_counts[2],
+        state.hit_counts[3], state.hit_counts[4], state.hit_counts[5], state.streak);
     if (length > 0 && (size_t)length < sizeof packet) {
         // A missing touchscreen server is normal for a headless round.
         send(ui_socket, packet, (size_t)length, 0);
@@ -100,6 +106,25 @@ void GameUi_recordHit(unsigned int target, uint64_t player1, uint64_t player2)
     state.player1 = player1;
     state.player2 = player2;
     state.hit_targets |= 1U << target;
+    if (target < 6) ++state.hit_counts[target];
+    publish_state();
+    pthread_mutex_unlock(&ui_lock);
+}
+
+void GameUi_setStreak(unsigned int streak)
+{
+    if (ui_socket < 0) return;
+    pthread_mutex_lock(&ui_lock);
+    state.streak = streak;
+    publish_state();
+    pthread_mutex_unlock(&ui_lock);
+}
+
+void GameUi_setRoundDeadline(uint64_t deadline_ns)
+{
+    if (ui_socket < 0) return;
+    pthread_mutex_lock(&ui_lock);
+    state.round_deadline_ns = deadline_ns;
     publish_state();
     pthread_mutex_unlock(&ui_lock);
 }
@@ -127,6 +152,17 @@ bool GameUi_endRequested(void)
         }
     }
     return atomic_load(&end_requested);
+}
+
+bool GameUi_skipCelebration(void)
+{
+    if (ui_socket < 0) return false;
+    char command[16];
+    ssize_t length;
+    while ((length = recv(ui_socket, command, sizeof command, 0)) > 0) {
+        if (length == 4 && memcmp(command, "skip", 4) == 0) return true;
+    }
+    return false;
 }
 
 int GameUi_runRound(int (*play)(void))

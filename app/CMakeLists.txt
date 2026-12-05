@@ -27,5 +27,7 @@ add_custom_command(TARGET ENSC351_GALLERY POST_BUILD
         "${PROJECT_SOURCE_DIR}/SetUps" "${LASER_GALLERY_DEPLOY_DIR}/SetUps"
     COMMAND "${CMAKE_COMMAND}" -E copy_directory
         "${PROJECT_SOURCE_DIR}/scoreboard" "${LASER_GALLERY_DEPLOY_DIR}/scoreboard"
+    COMMAND "${CMAKE_COMMAND}" -E copy
+        "${PROJECT_SOURCE_DIR}/run-game.sh" "${LASER_GALLERY_DEPLOY_DIR}/run-game.sh"
     COMMENT "Staging the game, audio assets, scoreboard, and launchers"
     VERBATIM)

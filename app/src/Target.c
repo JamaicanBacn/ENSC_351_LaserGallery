@@ -3,6 +3,7 @@
 #include "errno.h"
 #include "Servo.h"
 #include "GameUi.h"
+#include "GameModes.h"
 
 #include "LED_RINGS.h"
 #include <inttypes.h>
@@ -15,6 +16,16 @@ static bool servo_in_use; // Protected by target_lock.
 
 // Protected by PointMutex. Separate histories preserve simultaneous shots from both players.
 static uint64_t last_hit_ns[PLAYERS][RINGS];
+static unsigned int scoring_mode;
+static unsigned int shared_streak;
+
+void Target_setScoringMode(unsigned int mode)
+{
+    pthread_mutex_lock(&PointMutex);
+    scoring_mode = mode;
+    shared_streak = 0;
+    pthread_mutex_unlock(&PointMutex);
+}
 
 static void *target_ir_worker(void *arg);
 
@@ -25,6 +36,14 @@ uint64_t P2_points = 0;
 
 atomic_bool stop = false;
 
+
+unsigned int Target_getStreak(void)
+{
+    pthread_mutex_lock(&PointMutex);
+    unsigned int streak = shared_streak;
+    pthread_mutex_unlock(&PointMutex);
+    return streak;
+}
 
 void EntityInit( TargetEntity* target , IRReceiver* rec , LED* led_addr , wavedata_t* hit_sound , wavedata_t* activate_sound)
 {
@@ -119,7 +138,7 @@ void Target_getScores(uint64_t *player1, uint64_t *player2)
     pthread_mutex_unlock(&PointMutex);
 }
 
-static bool score_hit(const TargetEntity *target, int player, uint64_t stamp_ns)
+static bool score_hit(const TargetEntity *target, int player, uint64_t stamp_ns, uint64_t activated_ns)
 {
     pthread_mutex_lock(&PointMutex);
     for (int ring = 0; ring < RINGS; ++ring) {
@@ -137,10 +156,18 @@ static bool score_hit(const TargetEntity *target, int player, uint64_t stamp_ns)
     }
 
     last_hit_ns[player][target->TargetNumber] = stamp_ns;
+    uint64_t points = target->PointValue;
+    if (scoring_mode == 1) {
+        uint64_t elapsed_us = stamp_ns > activated_ns ? (stamp_ns - activated_ns) / 1000 : 0;
+        points = GameModes_speedPoints(elapsed_us, (unsigned int)target->duration_ms);
+    } else if (scoring_mode == 2) {
+        points = GameModes_streakPoints(&shared_streak, 1);
+        GameUi_setStreak(shared_streak);
+    }
     if (player == P1_HIT) {
-        P1_points += target->PointValue;
+        P1_points += points;
     } else {
-        P2_points += target->PointValue;
+        P2_points += points;
     }
     GameUi_recordHit(target->TargetNumber, P1_points, P2_points);
     pthread_mutex_unlock(&PointMutex);
@@ -197,7 +224,7 @@ static void *target_ir_worker(void *arg)
             break;
         }
         if (result == P1_HIT || result == P2_HIT) {
-            bool scored = score_hit(target, result, hit_stamp_ns);
+            bool scored = score_hit(target, result, hit_stamp_ns, activated_ns);
             if (trace_hits) {
                 fprintf(stderr, "Target %u, GPIO %u: player %d hit at %" PRIu64 " ns (%s)\n",
                         (unsigned int)target->TargetNumber + 1, target->rec->offset,
@@ -205,19 +232,24 @@ static void *target_ir_worker(void *arg)
             }
             if (scored) {
                 accepted = result;
+                /* Keep a successfully hit target active for at least one second. */
+                uint64_t minimum_end = activated_ns + UINT64_C(1000000000);
+                while (!target->uses_servo && !GameUi_endRequested() && monotonic_ns() < minimum_end) {
+                    sleepForMs(20);
+                }
                 break;
             }
         }
     }
-    
+    if (accepted == NO_HIT && scoring_mode == 2 && !GameUi_endRequested()) {
+        pthread_mutex_lock(&PointMutex);
+        GameModes_streakPoints(&shared_streak, 0);
+        GameUi_setStreak(shared_streak);
+        pthread_mutex_unlock(&PointMutex);
+    }
 
 finished:
     GameUi_setStage(UI_SETTLING, target->TargetNumber, 0, 0);
-    // Start closing as soon as the hit or deadline ends the active window.
-    if (servo_initialized && servoClose() < 0) {
-        accepted = -1;
-    }
-
     if (accepted == P1_HIT || accepted == P2_HIT) {
         if (target->HitSound) {
             AudioMixer_queueSound(target->HitSound);
@@ -230,6 +262,10 @@ finished:
         }
     }
 
+    // Show the hit immediately, then close the servo mummy's coffin.
+    if (servo_initialized && servoClose() < 0) {
+        accepted = -1;
+    }
     DeactivateTarget(target);
     pthread_mutex_lock(&target_lock);
     if (target->uses_servo) {
